@@ -1,0 +1,58 @@
+*{box-sizing:border-box}
+body{margin:0;color:#292c31;--ink:#304998;--line:#dddcd5;font:14px Arial,sans-serif;background:radial-gradient(#61553d16 .8px,transparent 1px) 0 0/7px 7px,#ebe9e3}
+main{display:flex;height:100dvh;padding:18px;gap:18px}
+aside{width:274px;padding:20px;overflow:auto;background:#fcfbf7;border-radius:18px;box-shadow:0 1px 3px #30281914,0 5px 18px #30281908;scrollbar-width:thin}
+button,select{font:500 14px Arial;color:inherit;cursor:pointer;border:0;background:transparent;border-radius:9px;padding:10px 12px}
+button,.tools,.chosen,nav,footer,.status,.paper{display:flex;align-items:center;gap:8px}
+button{justify-content:center}
+button:hover:not(:disabled){background:#00000009}
+button:disabled{opacity:.36;cursor:default}
+.tools{gap:4px;background:#edede8;border-radius:12px;padding:4px}
+.tools button{flex:1;flex-direction:column;font-size:13px;padding:10px 0;gap:5px}
+.tools svg{width:21px;height:21px}
+.tools button.active,.tools button.active:hover{background:white;color:var(--ink);box-shadow:0 1px 5px #191b3021;font-weight:600}
+section{margin-top:22px}
+h2,.paper label{font:normal 22px Georgia,serif;letter-spacing:-.65px;margin:0 0 16px}
+#colors{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+#colors button{position:relative;padding:0;aspect-ratio:1;border-radius:49% 51% 46% 54%;background:radial-gradient(ellipse at 30% 29%,#ffffff51,transparent 66%),var(--c);box-shadow:inset 0 -1px 3px #39130028}
+#colors button:nth-child(3n){border-radius:54% 46% 55% 45%}
+#colors button:hover{background:var(--c);transform:scale(1.08)}
+#colors .active{outline:1.7px solid #252832;outline-offset:3px}
+.chosen{margin-top:14px;font:italic 16px Georgia,serif;gap:10px}
+#sample{color:var(--c);flex:none}
+.settings,.paper{padding-top:20px;border-top:1px solid var(--line)}
+.settings label{display:block;font-size:13px;margin-top:16px}
+.settings label:has(:disabled){opacity:.4}
+output{float:right;font:13px monospace;color:#505567}
+input{appearance:none;background:linear-gradient(to right,var(--ink) var(--p),#e1e1dc var(--p));border-radius:8px;width:100%;height:4px;margin:14px 0 7px;cursor:pointer}
+input:disabled{cursor:default}
+input::-webkit-slider-thumb{appearance:none;background:#fff;border:2px solid var(--ink);width:15px;height:15px;border-radius:50%}
+select{background:#ffffff75;padding:8px;border:1px solid #28231320;font-size:13px}
+.paper label{margin:0 auto 0 0}
+article{flex:1;min-width:0;display:flex;flex-direction:column}
+.spacer{flex:1}
+nav,footer{padding:0 10px;gap:4px}
+nav{margin-bottom:16px}
+nav b{height:20px;border-left:1px solid #cbc9c0;margin:0 4px}
+#dry{background:#fcfbf7;margin-right:6px}
+#save{background:#292e36;color:white;padding:11px 16px}
+#save:hover{background:var(--ink)}
+#workspace{flex:1;min-height:0;container-type:size;display:grid;place-items:center}
+#sheet{position:relative;width:min(97cqw,131cqh);aspect-ratio:4/3;overflow:hidden;background:#fffef9;box-shadow:0 1px 3px #302e2526,0 10px 28px #302e2517}
+canvas{display:block;width:100%;touch-action:none;cursor:none}
+#cursor{position:absolute;border:1px solid #24363899;outline:1px solid #fff9;border-radius:50%;pointer-events:none;transform:translate(-50%,-50%)}
+#cursor:not(.show){display:none}
+footer{margin-top:15px;font-size:13px;color:#565759;gap:10px}
+.status i{width:7px;height:7px;background:#478567;border-radius:50%;box-shadow:0 0 0 4px #47856717}
+.paused i{background:#bd8040}
+@media(max-height:805px) and (min-width:901px){aside{padding:14px 20px}section{margin-top:14px}.settings,.paper{padding-top:13px}h2{margin-bottom:12px}.settings label{margin-top:11px}#colors{gap:8px 12px}.chosen{margin-top:10px}}
+@media(max-width:900px){
+  main{height:auto;padding:10px;flex-direction:column-reverse;gap:12px}
+  article{flex:none;height:min(85dvh,calc(75vw + 105px))}
+  nav,footer{padding:0;gap:1px}nav{margin-bottom:8px}nav button,#save{font-size:12px;padding:9px;gap:5px}
+  nav b,#save span,#clear span{display:none}footer{margin:8px 4px 0;gap:8px}
+  aside{width:100%;padding:14px;display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .tools,.paper{grid-column:1/-1}.tools button{flex-direction:row}
+  section{margin:0}.settings{border:0;padding:0}#colors{gap:7px;max-width:250px}
+  #sample{width:28px}.chosen{font-size:14px;gap:5px}h2,.paper label{font-size:19px}
+}
