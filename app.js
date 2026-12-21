@@ -14,7 +14,19 @@ const paths = {
 const icon = name => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[name]}"/></svg>`;
 for(const button of document.querySelectorAll('[data-icon]')) button.insertAdjacentHTML('afterbegin',icon(button.dataset.icon));
 let canvas=document.querySelector('canvas');
-const initial=study();
+// Allocate once: changing a canvas dimension later would discard the painting.
+const workspace=$('workspace').getBoundingClientRect();
+const ratio=Math.max(1.05,Math.min(1.85,workspace.width/Math.max(1,workspace.height)));
+canvas.width=Math.max(1200,Math.round(900*ratio));
+canvas.height=Math.max(900,Math.round(1200/ratio));
+$('sheet').style.setProperty('--ratio',canvas.width/canvas.height);
+// Both solvers interpret missing or transparent pixels as black pigment.
+const initial=canvas.cloneNode();
+const paper=initial.getContext('2d');
+paper.fillStyle='white';
+paper.fillRect(0,0,initial.width,initial.height);
+const flowers=study();
+paper.drawImage(flowers,Math.floor((initial.width-flowers.width)/2),initial.height-flowers.height);
 let sim;
 if(navigator.gpu&&new URLSearchParams(location.search).get('backend')!=='webgl'){
   try{
@@ -70,20 +82,62 @@ const granulation=new Map([
   ['Viridian',.66],['Ivory black',.47],['Mineral violet',.68],['Phthalo turquoise',.02],
   ['Permanent rose',.03],['Quinacridone magenta',.03]
 ]);
-for(const [name,hex] of palette){
-  const b=document.createElement('button'); b.title=name;b.setAttribute('aria-label',name);
-  b.style.setProperty('--c','#'+hex);$('colors').append(b);
-  b.onclick=()=>{
-    document.querySelector('#colors .active')?.classList.remove('active');b.classList.add('active');
-    $('name').textContent=name;$('sample').style.setProperty('--c','#'+hex);
-    coarse=granulation.get(name)??.18;
-    ink=hex.match(/../g).map(x=>-Math.log(parseInt(x,16)/255));select(0);
-  };
-  if(name==='Ultramarine')b.click();
+let baseColor,secondColor,mixing=false;
+function loadBrush(){
+  const colors=secondColor?[baseColor,secondColor]:[baseColor];
+  ink=[0,1,2].map(i=>colors.reduce((sum,c)=>sum+c.density[i],0)/colors.length);
+  // Split the absorption per channel before transport, not the averaged swatch.
+  coarse=ink.map((value,i)=>value?colors.reduce((sum,c)=>sum+c.density[i]*c.fraction,0)/(colors.length*value):0);
+  for(const button of $('colors').children){
+    button.classList.toggle('active',button===baseColor.button);
+    button.classList.toggle('secondary',button===secondColor?.button);
+    button.setAttribute('aria-pressed',colors.some(c=>c.button===button));
+  }
+  $('mix').setAttribute('aria-pressed',mixing);
+  $('mix').textContent=mixing?(secondColor?'Unmix':'Cancel'):'+ Mix';
+  $('name').textContent=mixing&&!secondColor?'Pick a second color':colors.map(c=>c.name).join(' + ');
+  $('sample').style.setProperty('--c',`rgb(${ink.map(x=>Math.round(255*Math.exp(-x))).join(' ')})`);
+  select(0);
 }
+for(const [name,hex] of palette){
+  const button=document.createElement('button');button.title=name;button.setAttribute('aria-label',name);
+  button.style.setProperty('--c','#'+hex);$('colors').append(button);
+  const density=hex.match(/../g).map(x=>-Math.log(parseInt(x,16)/255));
+  const color={name,button,density,fraction:granulation.get(name)??.18};
+  button.onclick=()=>{
+    if(mixing)secondColor=color===baseColor?null:color;
+    else baseColor=color;
+    loadBrush();
+  };
+  if(name==='Ultramarine')baseColor=color;
+}
+$('mix').onclick=()=>{mixing=!mixing;secondColor=null;loadBrush()};
+loadBrush();
+const tilt=[0,0];
+function setTilt(){
+  const direction=$('direction');
+  const degrees=Number($('tilt').value);
+  const heading=Number(direction.value)*Math.PI/180;
+  // Down is negative Y in the simulation, positive Y on the screen.
+  const slope=Math.sin(degrees*Math.PI/180);
+  tilt[0]=slope*Math.sin(heading);tilt[1]=-slope*Math.cos(heading);
+  $('angle').textContent=degrees+'°';
+  $('tiltArrow').textContent=degrees?direction.selectedOptions[0].textContent.split(' ')[0]:'—';
+}
+$('direction').onchange=setTilt;
+$('level').onclick=()=>{$('tilt').value=0;$('tilt').oninput()};
+document.addEventListener('pointerdown',event=>{
+  if(!$('tiltPanel').contains(event.target))$('tiltPanel').open=false;
+});
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&$('tiltPanel').open){
+    $('tiltPanel').open=false;$('tiltPanel').querySelector('summary').focus();
+  }
+});
 for(const input of document.querySelectorAll('input')){
   input.oninput=()=>{
-    input.previousElementSibling.value=input.value+(input.id==='size'?' px':'%');
+    if(input.id==='tilt')setTilt();
+    input.previousElementSibling.value=input.value+(input.id==='size'?' px':input.id==='tilt'?'°':'%');
     input.style.setProperty('--p',100*(input.value-input.min)/(input.max-input.min)+'%');
   };input.oninput();
 }
@@ -145,7 +199,7 @@ function frame(t){
   if(!paused&&active)elapsed+=Math.min(67,t-last);
   last=t;
   while(elapsed>=1000/30){
-    sim.step(0,grain());elapsed-=1000/30;dirty=true;
+    sim.step(0,grain(),{tilt});elapsed-=1000/30;dirty=true;
     if(++steps%45===0)active=sim.stillWet();
   }
   if(dirty){sim.show($('view').selectedIndex,grain());dirty=false}

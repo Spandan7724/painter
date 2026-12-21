@@ -13,13 +13,13 @@
       <button id="lift" data-icon="lift">Lift</button>
     </div>
     <section class="palette">
-      <h2>Palette</h2>
+      <div class="paletteTitle"><h2>Palette</h2><button id="mix" aria-pressed="false" title="Mix equal parts with a second pigment">+ Mix</button></div>
       <div id="colors"></div>
       <div class="chosen">
         <svg id="sample" width="68" height="28" viewBox="0 0 68 28" aria-hidden="true">
           <defs><filter id="fringe"><feTurbulence baseFrequency=".36" numOctaves="3" result="noise"/><feDisplacementMap in="SourceGraphic" in2="noise" scale="7"/></filter></defs>
           <g filter="url(#fringe)" fill="currentColor"><path opacity=".55" d="M3 10L60 4L63 19L7 25Z"/><path opacity=".75" d="M8 7L65 7L60 16L3 20Z"/></g>
-        </svg><span id="name"></span>
+        </svg><span id="name" aria-live="polite"></span>
       </div>
     </section>
     <section class="settings">
@@ -43,10 +43,25 @@
     <div id="workspace"><div id="sheet"><canvas width="1200" height="900" aria-label="Watercolor painting surface"></canvas><div id="cursor"></div></div></div>
     <footer>
       <div class="status"><i></i><span id="state">Simulation live</span></div>
-      <div class="spacer"></div><label for="view">View</label>
+      <div class="spacer"></div>
+      <details id="tiltPanel">
+        <summary><span id="tiltArrow" aria-hidden="true">—</span> Tilt <span id="angle">0°</span></summary>
+        <div class="tiltControls">
+          <label for="direction">Downhill</label>
+          <select id="direction">
+            <option value="0">↓ Down</option><option value="45">↘ Down right</option>
+            <option value="90">→ Right</option><option value="135">↗ Up right</option>
+            <option value="180">↑ Up</option><option value="225">↖ Up left</option>
+            <option value="270">← Left</option><option value="315">↙ Down left</option>
+          </select>
+          <label class="slope">Paper tilt <output></output><input id="tilt" type="range" min="0" max="60" value="0"></label>
+          <button id="level">Level paper</button>
+        </div>
+      </details>
+      <label for="view">View</label>
       <select id="view"><option>Painting</option><option>Surface water</option><option>Paper moisture</option><option>Loose pigment</option><option>Water flow</option></select>
     </footer>
   </article>
 </main>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=wide-paper"></script>
 </body></html>
