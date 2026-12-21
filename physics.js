@@ -85,7 +85,9 @@ export function engine(canvas,initial){
   }
   function step(op=0,grain=1,settings={}){
     if(op===0){prepare({grain});draw(scratch.fb)}
-    update({op,grain,coarse:0,travel:0,...settings});draw(next.fb);[current,next]=[next,current];
+    const coarse=settings.coarse??0;
+    update({op,grain,travel:0,tilt:[0,0],...settings,coarse:typeof coarse==='number'?[coarse,coarse,coarse]:coarse});
+    draw(next.fb);[current,next]=[next,current];
   }
   gl.bindTexture(gl.TEXTURE_2D,current.textures[0]);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
   gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.FLOAT,initial);

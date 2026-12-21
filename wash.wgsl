@@ -15,7 +15,8 @@ struct Settings {
   radius: f32,
   water: f32,
   amount: f32,
-  coarse: f32,
+  tilt: vec2f,
+  coarse: vec3f,
   travel: f32,
 }
 @group(0) @binding(0) var<uniform> u: Settings;
@@ -47,8 +48,10 @@ fn pressure(@builtin(global_invocation_id) id:vec3u){
   let idx=index(i);
   let p=vec2f(i)+.5;
   let h=src[idx].film.x;
-  var laplace=-4.*h;
-  for(var k=0;k<4;k++){laplace+=src[index(bound(i+dirs[k]))].film.x;}
+  var laplace=0.;
+  for(var k=0;k<8;k++){
+    laplace+=select(1.,4.,k<4)*(src[index(bound(i+dirs[k]))].film.x-h)/6.;
+  }
   let warp=vec2f(noise(p*.046),noise(p*.055+19.))-.5;
   let q=p+11.*warp;
   let ridges=noise(vec2f(q.x+.29*q.y,q.y)*vec2f(.09,.28));
@@ -93,31 +96,42 @@ fn brush(i:vec2i,cell:Cell)->Cell {
   }
   let travel=u.travel+length(d)*t;
   let charge=u.water*exp(-travel/(400.+u.radius*24.));
-  out.film.x+=contact*charge*select(1.65,3.6,u.op==2);
-  if(u.op==2){return out;}
+  if(u.op==2){out.film.x+=contact*charge*3.6;return out;}
   var axis=vec2f(1,0);
   if(dot(d,d)>0.){axis=normalize(d);}
-  let strands=fiber(vec2f(floor(dot(p,vec2f(-axis.y,axis.x))*.8),1.));
+  let across=dot(p-u.line.xy-d*t,vec2f(-axis.y,axis.x));
+  let lane=across/max(1.4,u.radius*.085);
+  let flex=.28*sin(travel*.037+lane*.37)*(1.-charge);
+  let tuft=fiber(vec2f(floor(lane+flex),7.));
+  let strand=fiber(vec2f(floor(across*1.3+flex),13.));
   let tooth=clamp(.5+u.grain*(fiber(p)-.5),0.,1.);
-  let coverage=smoothstep(.18,.65,.55*strands+.45*tooth+charge*.65);
-  let paint=vec4f(0,u.ink*u.amount*contact*coverage*exp(-travel/(280.+u.radius*18.)));
+  let coverage=smoothstep(.38,.67,.45*tuft+.25*strand+.30*tooth+.82*charge);
+  out.film.x+=contact*charge*1.65*coverage;
+  let paint=u.ink*u.amount*contact*coverage*exp(-travel/(280.+u.radius*18.));
+  let fine=vec4f(0,paint*(1.-u.coarse));
+  let large=vec4f(0,paint*u.coarse);
   if(out.film.x>0.){
-    out.film+=paint*(1.-u.coarse);out.heavy+=paint*u.coarse;
+    out.film+=fine;out.heavy+=large;
   }else{
-    out.paper+=paint*(1.-u.coarse);out.bed+=paint*u.coarse;
+    out.paper+=fine;out.bed+=large;
   }
   return out;
 }
 
-fn flux(a:vec4f,b:vec4f,old:f32)->f32 {
+fn flux(a:vec4f,b:vec4f,old:f32,direction:vec2f)->f32 {
   let perm=min(a.y,b.y);
   let damp=min(a.z,b.z);
   let wet=smoothstep(0.,.32-.19*perm,min(a.w,b.w)+(.05+.24*perm)*damp);
-  let mobility=mix(.32,1.,wet)*(.24+.76*perm);
-  let drive=(a.x-b.x)*.13*mobility;
-  let q=old*mix(.48,.79+.19*smoothstep(.19,.83,perm),wet)+drive;
-  let barrier=(1.-wet)*(.001+.019*(1.-perm))*(1.-.8*damp);
-  return clamp(sign(q)*max(0.,abs(q)-barrier),-.157*b.w,.157*a.w);
+  let front=(1.-smoothstep(.12,.85,min(a.w,b.w)))*smoothstep(.02,.25,damp);
+  let channel=smoothstep(.27,.86,perm);
+  let mobility=mix(.32,1.,wet)*(.24+.76*perm)*mix(1.,.38+1.32*channel,front);
+  let depth=.5*(a.w+b.w);
+  let gravity=dot(u.tilt,direction)*depth*smoothstep(.01,.35,depth);
+  let drive=(a.x-b.x+gravity)*.13*mobility;
+  let drag=mix(.48,.79+.19*smoothstep(.19,.83,perm),wet);
+  let q=old*drag*(1.-.48*front*(1.-channel))+drive;
+  let barrier=(1.-wet)*(.001+.019*(1.-perm))*(1.-.8*damp)+.007*front*(1.-channel);
+  return clamp(sign(q)*max(0.,abs(q)-barrier*length(direction)),-.157*b.w,.157*a.w);
 }
 fn dry(a:Cell)->Cell {
   return Cell(vec4f(0),vec4f(0,a.paper.yzw+a.film.yzw),vec4f(0),vec4f(0,a.bed.yzw+a.heavy.yzw));
@@ -130,7 +144,7 @@ fn flow(i:vec2i,a:Cell)->Cell {
   for(var k=0;k<8;k++){
     let j=i+dirs[k];
     if(any(j!=bound(j))){continue;}
-    let weight=select(.4,1.,k<4);
+    let weight=select(.25,1.,k<4);
     let there=field[index(j)];
     out.paper.x+=.075*weight*min(here.y,there.y)*(there.z-a.paper.x);
     if(a.film.x+there.w==0.){continue;}
@@ -143,20 +157,21 @@ fn flow(i:vec2i,a:Cell)->Cell {
       case 3:{old=-b.bed.x;}
       default:{old=.5*dot(vec2f(a.heavy.x+b.heavy.x,a.bed.x+b.bed.x),vec2f(dirs[k]));}
     }
-    let q=weight*flux(here,there,old);
+    let q=weight*flux(here,there,old,vec2f(dirs[k]));
     if(k==0){out.heavy.x=q;}
     if(k==1){out.bed.x=q;}
     out.film.x-=q;
     inflow+=max(0.,-q);
     if(there.w<.01){edge+=weight;}
-    // With four diagonal neighbours, 4*(1+.4)*(.157+.02) must stay below one.
+    // With four diagonal neighbours, 4*(1+.25)*(.157+.02) must stay below one.
     let exchange=.02*weight*min(a.film.x,b.film.x);
     let incoming=max(0.,-q);
     let outgoing=max(0.,q);
     let ha=max(a.film.x,1e-12);
     let hb=max(b.film.x,1e-12);
     out.film+=vec4f(0,b.film.yzw/hb*(incoming+exchange)-a.film.yzw/ha*(outgoing+exchange));
-    out.heavy+=vec4f(0,.78*(b.heavy.yzw/hb*(incoming+.18*exchange)-a.heavy.yzw/ha*(outgoing+.18*exchange)));
+    let entrained=mix(.38,.83,smoothstep(.04,1.2,min(a.film.x,b.film.x)));
+    out.heavy+=vec4f(0,entrained*(b.heavy.yzw/hb*(incoming+.18*exchange)-a.heavy.yzw/ha*(outgoing+.18*exchange)));
   }
   let soak=min(out.film.x,(.005+.006*here.y)*max(0.,1.-out.paper.x));
   out.paper.x=max(0.,out.paper.x+soak-.002);

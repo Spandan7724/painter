@@ -56,7 +56,7 @@ function setup(canvas,initial,device,format,pressure,simulate,wetTest,display,bu
     for(let k=0;k<3;k++)cells[dst+k]=density[pixels[src+k]];
   }
   current.unmap();
-  const uniform=buffer(64,UNIFORM|COPY_DST);
+  const uniform=buffer(80,UNIFORM|COPY_DST);
   const field=buffer(w*h*16,STORAGE);
   const flag=buffer(4,STORAGE|COPY_SRC|COPY_DST);
   const context=canvas.getContext(buffered?'2d':'webgpu');
@@ -74,14 +74,18 @@ function setup(canvas,initial,device,format,pressure,simulate,wetTest,display,bu
   }
 
   // Match Settings in wash.wgsl: three unsigned words followed by floats.
-  const params=new Float32Array(16),words=new Uint32Array(params.buffer);
+  const params=new Float32Array(20),words=new Uint32Array(params.buffer);
   words[0]=w;words[1]=h;
   function configure(op,grain,settings){
     words[2]=op;params[3]=grain;
-    if(settings){
+    params[14]=settings?.tilt?.[0]??0;params[15]=settings?.tilt?.[1]??0;
+    if(settings?.line){
       params.set(settings.line,4);params.set(settings.ink,8);
       params[11]=settings.radius;params[12]=settings.load;params[13]=settings.amount;
-      params[14]=settings.coarse??0;params[15]=settings.travel??0;
+      const coarse=settings.coarse??0;
+      if(typeof coarse==='number')params.fill(coarse,16,19);
+      else params.set(coarse,16);
+      params[19]=settings.travel??0;
     }
     queue.writeBuffer(uniform,0,params);
   }

@@ -25,8 +25,9 @@ void main(){
   ivec2 i=ivec2(p);
   float h=texelFetch(film,i,0).x;
   float moisture=texelFetch(paper,i,0).x;
-  float laplace=-4.*h;
-  for(int k=0;k<4;k++)laplace+=texelFetch(film,bound(i+dirs[k]),0).x;
+  // The 4:1 axial/diagonal stencil reduces grid bias in surface curvature.
+  float laplace=0.;
+  for(int k=0;k<8;k++)laplace+=(k<4?4.:1.)*(texelFetch(film,bound(i+dirs[k]),0).x-h)/6.;
   // Vary fibre direction across the sheet; a regular weave creates a grid in the wash.
   vec2 warp=vec2(noise(p*.046),noise(p*.055+19.))-.5;
   vec2 q=p+11.*warp;
@@ -48,7 +49,9 @@ layout(location=3) out vec4 bed;
 uniform int op;
 uniform vec4 line;
 uniform vec3 ink;
-uniform float radius,load,amount,coarse,travel;
+uniform vec2 tilt;
+uniform float radius,load,amount,travel;
+uniform vec3 coarse;
 float profile(float r){
   return op==2?1.-smoothstep(.0,1.,r):1.-smoothstep(.59,1.02,r);
 }
@@ -84,28 +87,39 @@ void brush(vec2 p){
   }
   float distanceDrawn=travel+length(d)*t;
   float charge=load*exp(-distanceDrawn/(400.+radius*24.));
-  float wet=contact*charge;
-  f.x+=wet*(op==2?3.6:1.65);
-  if(op==2)return;
+  if(op==2){f.x+=contact*charge*3.6;return;}
   vec2 axis=dot(d,d)>0.?normalize(d):vec2(1,0);
-  float strands=fiber(vec2(floor(dot(p,vec2(-axis.y,axis.x))*.8),1.));
+  // Signed distance to the stroke, not the page origin, identifies each tuft.
+  float across=dot(delta,vec2(-axis.y,axis.x));
+  float lane=across/max(1.4,radius*.085);
+  float flex=.28*sin(distanceDrawn*.037+lane*.37)*(1.-charge);
+  float tuft=fiber(vec2(floor(lane+flex),7.));
+  float strand=fiber(vec2(floor(across*1.3+flex),13.));
   float tooth=clamp(.5+grain*(fiber(p)-.5),0.,1.);
-  float coverage=smoothstep(.18,.65,.55*strands+.45*tooth+charge*.65);
+  float coverage=smoothstep(.38,.67,.45*tuft+.25*strand+.30*tooth+.82*charge);
+  f.x+=contact*charge*1.65*coverage;
   vec3 paint=ink*amount*contact*coverage*exp(-distanceDrawn/(280.+radius*18.));
   if(f.x>0.){f.yzw+=paint*(1.-coarse);g.yzw+=paint*coarse;}
   else{s.yzw+=paint*(1.-coarse);bed.yzw+=paint*coarse;}
 }
 // This face is evaluated from both sides. Sign reversal must be the only difference.
-float flux(vec4 a,vec4 b,float old){
+float flux(vec4 a,vec4 b,float old,vec2 direction){
   float perm=min(a.y,b.y);
   float damp=min(a.z,b.z);
   float wet=smoothstep(.0,.32-.19*perm,min(a.w,b.w)+(.05+.24*perm)*damp);
-  float mobility=mix(.32,1.,wet)*(.24+.76*perm);
-  float drive=(a.x-b.x)*.13*mobility;
-  float q=old*mix(.48,.79+.19*smoothstep(.19,.83,perm),wet)+drive;
+  // Only a thin advancing front feels the full resistance of the fibre network.
+  float front=(1.-smoothstep(.12,.85,min(a.w,b.w)))*smoothstep(.02,.25,damp);
+  float channel=smoothstep(.27,.86,perm);
+  float mobility=mix(.32,1.,wet)*(.24+.76*perm)*mix(1.,.38+1.32*channel,front);
+  // Shared depth keeps gravity antisymmetric, even at a wet/dry boundary.
+  float depth=.5*(a.w+b.w);
+  float gravity=dot(tilt,direction)*depth*smoothstep(.01,.35,depth);
+  float drive=(a.x-b.x+gravity)*.13*mobility;
+  float drag=mix(.48,.79+.19*smoothstep(.19,.83,perm),wet);
+  float q=old*drag*(1.-.48*front*(1.-channel))+drive;
   // Pin shallow films on unsaturated fibres until pressure overcomes the entry barrier.
-  float barrier=(1.-wet)*(.001+.019*(1.-perm))*(1.-.8*damp);
-  q=sign(q)*max(0.,abs(q)-barrier);
+  float barrier=(1.-wet)*(.001+.019*(1.-perm))*(1.-.8*damp)+.007*front*(1.-channel);
+  q=sign(q)*max(0.,abs(q)-barrier*length(direction));
   return clamp(q,-.157*b.w,.157*a.w);
 }
 void main(){
@@ -126,7 +140,7 @@ void main(){
   for(int k=0;k<8;k++){
     ivec2 j=i+dirs[k];
     if(any(notEqual(j,bound(j))))continue;
-    float weight=k<4?1.:.4;
+    float weight=k<4?1.:.25;
     vec4 there=texelFetch(field,j,0);
     float permeability=min(here.y,there.y);
     s.x+=.075*weight*permeability*(there.z-b.x);
@@ -136,19 +150,20 @@ void main(){
     float old=k==0?c.x:k==1?e.x:k==2?-m.x:-north;
     // Both endpoints reconstruct the same diagonal flow with opposite signs.
     if(k>=4)old=.5*dot(vec2(c.x+m.x,e.x+north),vec2(dirs[k]));
-    float q=weight*flux(here,there,old);
+    float q=weight*flux(here,there,old,vec2(dirs[k]));
     if(k==0)g.x=q;
     if(k==1)bed.x=q;
     f.x-=q;
     inflow+=max(0.,-q);
     edge+=weight*float(there.w<.01);
-    // Combined worst-case outflow: 4*(1+.4)*(.157+.02) < 1.
+    // Combined worst-case outflow: 4*(1+.25)*(.157+.02) < 1.
     float exchange=.02*weight*min(a.x,n.x);
     float outWater=max(0.,q),inWater=max(0.,-q);
     vec3 fineIn=n.yzw/max(n.x,1e-12),fineOut=a.yzw/max(a.x,1e-12);
     f.yzw+=fineIn*(inWater+exchange)-fineOut*(outWater+exchange);
     vec3 grainIn=m.yzw/max(n.x,1e-12),grainOut=c.yzw/max(a.x,1e-12);
-    g.yzw+=.78*(grainIn*(inWater+.18*exchange)-grainOut*(outWater+.18*exchange));
+    float entrained=mix(.38,.83,smoothstep(.04,1.2,min(a.x,n.x)));
+    g.yzw+=entrained*(grainIn*(inWater+.18*exchange)-grainOut*(outWater+.18*exchange));
   }
   float soak=min(f.x,(.005+.006*here.y)*max(0.,1.-s.x));
   s.x=max(0.,s.x+soak-.002);
